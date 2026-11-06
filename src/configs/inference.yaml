@@ -1,0 +1,13 @@
+defaults:
+  - model: resnet
+  - metrics: accuracy
+  - datasets: cifar10
+  - dataloader: main
+  - transforms: main
+  - _self_
+inferencer:
+  device_tensors: ["img", "labels"]
+  device: auto
+  save_path: null
+  seed: 1
+  from_pretrained: null
