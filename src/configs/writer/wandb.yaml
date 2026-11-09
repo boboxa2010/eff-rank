@@ -1,8 +1,0 @@
-_target_: src.logger.WandBWriter
-project_name: "eff-rank"
-entity: null
-run_name: "testing"
-mode: "online"
-loss_names: ["loss"]
-log_checkpoints: False
-id_length: 8
