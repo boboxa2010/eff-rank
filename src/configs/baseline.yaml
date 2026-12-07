@@ -1,0 +1,25 @@
+defaults:
+  - train
+  - override datasets: cifar10_holdout
+  - override transforms: cifar_baseline
+  - override metrics: classification
+  - _self_
+
+lr_scheduler:
+  max_lr: ${optimizer.lr}
+
+dataloader:
+  persistent_workers: true
+
+trainer:
+  n_epochs: 200
+  epoch_len: null
+  monitor: max val_Accuracy
+  save_period: 25
+  log_step: 100
+  use_amp: true
+  skip_oom: false
+
+writer:
+  project_name: eff-rank-baselines
+  log_checkpoints: false

@@ -1,4 +1,5 @@
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 
@@ -7,11 +8,18 @@ class CrossEntropyLoss(nn.Module):
     Wrapper over PyTorch CrossEntropyLoss
     """
 
-    def __init__(self):
+    def __init__(self, label_smoothing=0.0):
         super().__init__()
-        self.loss = nn.CrossEntropyLoss()
+        self.loss = nn.CrossEntropyLoss(label_smoothing=label_smoothing)
 
-    def forward(self, logits: torch.Tensor, labels: torch.Tensor, **batch):
+    def forward(
+        self,
+        logits: torch.Tensor,
+        labels: torch.Tensor,
+        soft_labels=None,
+        is_train=True,
+        **batch
+    ):
         """
         Loss function calculation logic.
 
@@ -21,4 +29,7 @@ class CrossEntropyLoss(nn.Module):
         Returns:
             losses (dict): dict containing calculated loss functions.
         """
-        return {"loss": self.loss(logits, labels)}
+        if not is_train:
+            return {"loss": F.cross_entropy(logits, labels)}
+        targets = labels if soft_labels is None else soft_labels
+        return {"loss": self.loss(logits, targets)}

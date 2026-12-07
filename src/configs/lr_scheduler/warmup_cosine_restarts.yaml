@@ -1,0 +1,6 @@
+_target_: src.utils.lr_schedulers.WarmupCosineRestarts
+max_lr: ${optimizer.lr}
+min_lr: 1e-6
+cycle_epochs: 50
+warmup_epochs: 10
+gamma: 1.0

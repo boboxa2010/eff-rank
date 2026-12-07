@@ -1,0 +1,5 @@
+_target_: src.utils.optim_utils.adamw_without_vector_decay
+lr: 1e-3
+weight_decay: 0.1
+betas: [0.9, 0.99]
+eps: 1e-8

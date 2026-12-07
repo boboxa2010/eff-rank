@@ -1,0 +1,41 @@
+defaults:
+  - baseline
+  - override model: vit
+  - override optimizer: adamw_reference
+  - override lr_scheduler: warmup_cosine_restarts
+  - override transforms: cifar_reference
+  - _self_
+
+model:
+  patch_size: 2
+  num_layers: 9
+  num_heads: 12
+  hidden_dim: 192
+  mlp_dim: 384
+  drop_path_rate: 0.1
+
+loss_function:
+  label_smoothing: 0.1
+
+batch_mixing:
+  _target_: torchvision.transforms.v2.CutMix
+  num_classes: ${model.n_class}
+  alpha: 1.0
+
+metrics:
+  train:
+    - _target_: src.metrics.AccuracyMetric
+      name: CutMixAccuracy
+
+trainer:
+  max_grad_norm: 3.0
+  grad_clip_mode: parameter
+  lr_scheduler_interval: epoch
+
+writer:
+  run_name: vit_reference_seed42
+
+recipe_reference:
+  repository: https://github.com/jordandeklerk/ViT
+  commit: 4b3b5d48ed94b903e0e405c73869fe076a68f670
+  adaptation: torchvision model and transforms; corrected 10-class head and consistent normalization; separate validation split

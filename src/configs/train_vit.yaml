@@ -1,0 +1,12 @@
+defaults:
+  - train
+  - override model: vit
+  - override optimizer: adamw
+  - _self_
+
+lr_scheduler:
+  max_lr: ${optimizer.lr}
+  cycle_momentum: false
+
+writer:
+  run_name: vit_cifar10

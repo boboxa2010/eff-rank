@@ -30,6 +30,10 @@ class Trainer(BaseTrainer):
         """
         batch = self.move_batch_to_device(batch)
         batch = self.transform_batch(batch)  # transform batch on device -- faster
+        if self.is_train and self.batch_mixing is not None:
+            batch["img"], batch["soft_labels"] = self.batch_mixing(
+                batch["img"], batch["labels"]
+            )
 
         metric_funcs = self.metrics["inference"]
         if self.is_train:
@@ -42,12 +46,12 @@ class Trainer(BaseTrainer):
             outputs = self.model(**batch)
             batch.update(outputs)
 
-            all_losses = self.criterion(**batch)
+            all_losses = self.criterion(**batch, is_train=self.is_train)
             batch.update(all_losses)
 
         if self.is_train:
             self.scaler.scale(batch["loss"]).backward()
-            
+
             self.scaler.unscale_(self.optimizer)
             self._clip_grad_norm()
 
@@ -56,12 +60,18 @@ class Trainer(BaseTrainer):
             self.scaler.update()
             # A decreased scale means overflow: GradScaler skipped optimizer.step().
             optimizer_stepped = self.scaler.get_scale() >= scale_before
-            if self.lr_scheduler is not None and optimizer_stepped:
+            if (
+                self.lr_scheduler is not None
+                and optimizer_stepped
+                and self.lr_scheduler_interval == "step"
+            ):
                 self.lr_scheduler.step()
 
         # update metrics for each loss (in case of multiple losses)
         for loss_name in self.config.writer.loss_names:
-            metrics.update(loss_name, batch[loss_name].item())
+            metrics.update(
+                loss_name, batch[loss_name].item(), n=batch["labels"].shape[0]
+            )
 
         for met in metric_funcs:
             metrics.update(met.name, met(**batch), n=batch["labels"].shape[0])

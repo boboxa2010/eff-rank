@@ -1,3 +1,4 @@
 from src.datasets.cifar import CIFARDataset
+from src.datasets.cifar10_split import CIFAR10Split
 
-__all__ = ["CIFARDataset"]
+__all__ = ["CIFARDataset", "CIFAR10Split"]

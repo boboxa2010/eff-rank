@@ -1,0 +1,9 @@
+defaults:
+  - baseline
+  - _self_
+
+model:
+  disable_subsampling_max_pool: true
+
+writer:
+  run_name: baseline_resnet_seed42

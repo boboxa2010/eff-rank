@@ -10,7 +10,9 @@ class AccuracyMetric(BaseMetric):
         """
         super().__init__(*args, **kwargs)
 
-    def __call__(self, logits: torch.Tensor, labels: torch.Tensor, **kwargs):
+    def __call__(
+        self, logits: torch.Tensor, labels: torch.Tensor, soft_labels=None, **kwargs
+    ):
         """
         Metric calculation logic.
 
@@ -21,4 +23,6 @@ class AccuracyMetric(BaseMetric):
             accuracy (float): calculated metric.
         """
         classes = logits.argmax(dim=-1)
+        if soft_labels is not None:
+            return soft_labels.gather(1, classes[:, None]).mean().item()
         return (classes == labels).mean(dtype=torch.float32).item()

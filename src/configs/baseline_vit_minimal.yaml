@@ -1,0 +1,14 @@
+defaults:
+  - baseline
+  - override model: vit
+  - override optimizer: adamw
+  - _self_
+
+lr_scheduler:
+  cycle_momentum: false
+
+trainer:
+  max_grad_norm: 1.0
+
+writer:
+  run_name: baseline_vit_minimal_seed42

@@ -24,10 +24,6 @@ def main(config):
     """
     set_random_seed(config.trainer.seed)
 
-    project_config = OmegaConf.to_container(config)
-    logger = setup_saving_and_logging(config)
-    writer = instantiate(config.writer, logger, project_config)
-
     if config.trainer.device == "auto":
         device = "cuda" if torch.cuda.is_available() else "cpu"
     else:
@@ -36,6 +32,17 @@ def main(config):
     # setup data_loader instances
     # batch_transforms should be put on device
     dataloaders, batch_transforms = get_dataloaders(config, device)
+
+    # OneCycleLR needs the actual number of batches for epoch-based training.
+    if (
+        "steps_per_epoch" in config.lr_scheduler
+        and config.lr_scheduler.steps_per_epoch is None
+    ):
+        config.lr_scheduler.steps_per_epoch = len(dataloaders["train"])
+
+    logger = setup_saving_and_logging(config)
+    project_config = OmegaConf.to_container(config, resolve=True)
+    writer = instantiate(config.writer, logger, project_config)
 
     # build model architecture
     model = instantiate(config.model).to(device)
@@ -68,6 +75,7 @@ def main(config):
         batch_transforms=batch_transforms,
         skip_oom=config.trainer.get("skip_oom", True),
         use_amp=config.trainer.get("use_amp", False),
+        batch_mixing=instantiate(config.get("batch_mixing")),
     )
     # in order to print trainable parameters (after freezing)
     logger.info(model)

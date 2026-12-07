@@ -1,0 +1,6 @@
+defaults:
+  - vit_reference
+  - _self_
+
+writer:
+  run_name: baseline_vit_seed42

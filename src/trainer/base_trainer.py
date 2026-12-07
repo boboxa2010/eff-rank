@@ -1,4 +1,7 @@
+import json
+import time
 from abc import abstractmethod
+from itertools import islice
 
 import torch
 from numpy import inf
@@ -30,7 +33,8 @@ class BaseTrainer:
         epoch_len=None,
         skip_oom=True,
         batch_transforms=None,
-        use_amp=False
+        use_amp=False,
+        batch_mixing=None,
     ):
         """
         Args:
@@ -74,6 +78,12 @@ class BaseTrainer:
         self.optimizer = optimizer
         self.lr_scheduler = lr_scheduler
         self.batch_transforms = batch_transforms
+        self.batch_mixing = batch_mixing
+        self.lr_scheduler_interval = self.cfg_trainer.get(
+            "lr_scheduler_interval", "step"
+        )
+        if self.lr_scheduler_interval not in ("step", "epoch"):
+            raise ValueError("lr_scheduler_interval must be 'step' or 'epoch'")
 
         self.use_amp = bool(use_amp and torch.device(self.device).type == "cuda")
         if use_amp and not self.use_amp:
@@ -149,7 +159,7 @@ class BaseTrainer:
 
         if config.trainer.get("from_pretrained") is not None:
             self._from_pretrained(config.trainer.get("from_pretrained"))
-        
+
         if config.trainer.get("linear_probing", False):
             self._setup_linear_probing()
 
@@ -174,16 +184,22 @@ class BaseTrainer:
         """
         not_improved_count = 0
         for epoch in range(self.start_epoch, self.epochs + 1):
+            epoch_started = time.monotonic()
             self._last_epoch = epoch
             result = self._train_epoch(epoch)
+            if self.lr_scheduler is not None and self.lr_scheduler_interval == "epoch":
+                self.lr_scheduler.step()
 
             # save logged information into logs dict
-            logs = {"epoch": epoch}
+            logs = {"epoch": epoch, "epoch_seconds": time.monotonic() - epoch_started}
             logs.update(result)
+
+            with (self.checkpoint_dir / "metrics.jsonl").open("a") as history:
+                history.write(json.dumps(logs) + "\n")
 
             # print logged information to the screen
             for key, value in logs.items():
-                self.logger.info(f"    {key:15s}: {value}")
+                self.logger.info("    %-15s: %s", key, value)
 
             # evaluate model performance according to configured metric,
             # save best checkpoint as model_best
@@ -210,11 +226,21 @@ class BaseTrainer:
         """
         self.is_train = True
         self.model.train()
+        if self.cfg_trainer.get("linear_probing", False):
+            # Keep frozen features fixed, including BatchNorm buffers and Dropout.
+            self.model.eval()
+            classifier, _ = self._get_classifier()
+            classifier.train()
         self.train_metrics.reset()
         self.writer.set_step((epoch - 1) * self.epoch_len)
         self.writer.add_scalar("epoch", epoch)
+        processed_batches = 0
         for batch_idx, batch in enumerate(
-            tqdm(self.train_dataloader, desc="train", total=self.epoch_len)
+            tqdm(
+                islice(self.train_dataloader, self.epoch_len),
+                desc="train",
+                total=self.epoch_len,
+            )
         ):
             try:
                 batch = self.process_batch(
@@ -229,6 +255,7 @@ class BaseTrainer:
                 else:
                     raise e
 
+            processed_batches += 1
             self.train_metrics.update("grad_norm", self._get_grad_norm())
 
             # log current results
@@ -244,14 +271,13 @@ class BaseTrainer:
                 )
                 self._log_scalars(self.train_metrics)
                 self._log_batch(batch_idx, batch)
-                # we don't want to reset train metrics at the start of every epoch
-                # because we are interested in recent train metrics
-                last_train_metrics = self.train_metrics.result()
-                self.train_metrics.reset()
-            if batch_idx + 1 >= self.epoch_len:
-                break
 
-        logs = last_train_metrics
+        if processed_batches == 0:
+            raise RuntimeError("The epoch processed no training batches")
+
+        logs = self.train_metrics.result()
+        self.writer.set_step(epoch * self.epoch_len)
+        self._log_scalars(self.train_metrics)
 
         # Run val/test
         for part, dataloader in self.evaluation_dataloaders.items():
@@ -390,9 +416,19 @@ class BaseTrainer:
         config.trainer.max_grad_norm
         """
         if self.config["trainer"].get("max_grad_norm", None) is not None:
-            clip_grad_norm_(
-                self.model.parameters(), self.config["trainer"]["max_grad_norm"]
-            )
+            maximum = self.config.trainer.max_grad_norm
+            mode = self.config.trainer.get("grad_clip_mode", "global")
+            if mode == "global":
+                clip_grad_norm_(self.model.parameters(), maximum)
+            elif mode == "parameter":
+                # The reference recipe clips each parameter tensor separately.
+                for parameter in self.model.parameters():
+                    if parameter.grad is not None:
+                        norm = parameter.grad.detach().norm(2)
+                        scale = (maximum / (norm + 1e-6)).clamp(max=1.0)
+                        parameter.grad.mul_(scale)
+            else:
+                raise ValueError("grad_clip_mode must be 'global' or 'parameter'")
 
     @torch.no_grad()
     def _get_grad_norm(self, norm_type=2):
@@ -565,18 +601,32 @@ class BaseTrainer:
             state_dict = checkpoint["state_dict"]
         else:
             state_dict = checkpoint
-        
 
-        
-        if self.config.get("trainer") is not None and (self.cfg_trainer.get("linear_probing", False) or self.cfg_trainer.get("finetune", False)):
+        if self.config.get("trainer") is not None and (
+            self.cfg_trainer.get("linear_probing", False)
+            or self.cfg_trainer.get("finetune", False)
+        ):
+            _, classifier_prefix = self._get_classifier()
             state_dict = {
-                k: v for k, v in state_dict.items() 
-                if not k.startswith('fc.') 
-                and not k.startswith('model.fc.')
+                k: v
+                for k, v in state_dict.items()
+                if not k.startswith(classifier_prefix)
             }
             self.model.load_state_dict(state_dict, strict=False)
         else:
             self.model.load_state_dict(state_dict)
+
+    def _get_classifier(self):
+        """Return the classifier and its state-dict prefix for ResNet or ViT."""
+        candidates = [(self.model, "")]
+        if hasattr(self.model, "model"):
+            candidates.insert(0, (self.model.model, "model."))
+        for model, prefix in candidates:
+            for name in ("fc", "heads"):
+                classifier = getattr(model, name, None)
+                if isinstance(classifier, torch.nn.Module):
+                    return classifier, f"{prefix}{name}."
+        raise ValueError("Could not find classifier layer (expected fc or heads)")
 
     def _setup_linear_probing(self):
         """
@@ -588,17 +638,8 @@ class BaseTrainer:
                 "Linear probing requires 'trainer.from_pretrained' to be set"
             )
 
+        classifier, _ = self._get_classifier()
         for param in self.model.parameters():
             param.requires_grad = False
-        
-        classifier_found = False
-        if hasattr(self.model, 'model') and hasattr(self.model.model, 'fc'):
-            for param in self.model.model.fc.parameters():
-                param.requires_grad = True
-            classifier_found = True
-        elif hasattr(self.model, 'fc'):
-            for param in self.model.fc.parameters():
-                param.requires_grad = True
-            classifier_found = True
-        if not classifier_found:
-            raise ValueError("Could not find classifier layer")
+        for param in classifier.parameters():
+            param.requires_grad = True
