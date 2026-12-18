@@ -19,20 +19,28 @@ class ShakespeareDataset(BaseDataset):
         split,
         block_size,
         tokenizer_name="char",
-        train_fraction=0.9,
+        train_fraction=0.88,
         revision=None,
         stride=1,
         limit=None,
+        cal_fraction=0.02,
+        test_fraction=0.05,
     ):
         self.data_dir = Path(data_dir)
         self.tokenizer_name = str(tokenizer_name)
-        self.train_fraction = train_fraction
+
+        cal_end = train_fraction + cal_fraction
+        val_end = 1 - test_fraction
+
+        self.splits = {
+            "train": [0, train_fraction],
+            "cal": [train_fraction, cal_end],
+            "val": [cal_end, val_end],
+            "test": [val_end, 1],
+        }
         self.revision = revision
         self.prepare()
-        tokens_path = {
-            "train": self.cache_dir / "train.bin",
-            "val": self.cache_dir / "val.bin",
-        }[split]
+        tokens_path = self.cache_dir / f"{split}.bin"
         super().__init__(tokens_path, block_size, stride=stride, limit=limit)
 
     @property
@@ -49,7 +57,7 @@ class ShakespeareDataset(BaseDataset):
         settings = {
             "tokenizer_name": self.tokenizer_name,
             "revision": self.revision,
-            "train_fraction": self.train_fraction,
+            "splits": self.splits,
             "source_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
         }
         cache_key = hashlib.sha256(
@@ -62,16 +70,17 @@ class ShakespeareDataset(BaseDataset):
             CharTokenizer if self.tokenizer_name == "char" else HuggingFaceTokenizer
         )
 
-        if all(
-            (self.cache_dir / name).exists()
-            for name in ("train.bin", "val.bin", "metadata.json")
+        if metadata_path.exists() and all(
+            (self.cache_dir / f"{name}.bin").exists() for name in self.splits
         ):
             self.tokenizer = tokenizer_class.from_pretrained(tokenizer_dir)
             self.metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
             return
 
-        boundary = int(len(text) * self.train_fraction)
-        splits = {"train": text[:boundary], "val": text[boundary:]}
+        splits = {
+            name: text[int(len(text) * start) : int(len(text) * end)]
+            for name, (start, end) in self.splits.items()
+        }
         self.tokenizer = (
             CharTokenizer.from_text(splits["train"])
             if self.tokenizer_name == "char"
