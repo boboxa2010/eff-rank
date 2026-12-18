@@ -1,6 +1,6 @@
 import torch
-from torchvision.models.resnet import BasicBlock, Bottleneck
-from torchvision.models.vision_transformer import EncoderBlock
+
+from src.compression.utils import get_layers
 
 
 def effective_rank(matrix, *, is_gram=False):
@@ -16,16 +16,6 @@ def effective_rank(matrix, *, is_gram=False):
         return 0.0
 
     return torch.special.entr(values / total).sum().exp().item()
-
-
-def get_layers(model):
-    layers = {}
-    for name, block in model.named_modules():
-        if isinstance(block, (BasicBlock, Bottleneck)):
-            layers[name] = block.conv2
-        elif isinstance(block, EncoderBlock):
-            layers[name] = block.mlp[3]
-    return layers
 
 
 @torch.inference_mode()
