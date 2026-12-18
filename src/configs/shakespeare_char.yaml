@@ -1,6 +1,6 @@
 defaults:
   - model: baby_gpt
-  - writer: wandb
+  - writer: mlflow
   - metrics: train
   - datasets: train
   - dataloader: main

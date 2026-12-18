@@ -104,8 +104,7 @@ ENV/
 data/
 input/
 saved/
-wandb/
-.cometml-runs/
+mlruns/
 outputs/
 
 # editor, os cache directory

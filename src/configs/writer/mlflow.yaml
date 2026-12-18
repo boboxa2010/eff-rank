@@ -1,0 +1,7 @@
+_target_: src.logger.MLflowWriter
+project_name: baby-gpt
+tracking_uri: null
+run_name: shakespeare_seed${trainer.seed}
+run_id: null
+loss_names: ["loss"]
+log_checkpoints: false

@@ -3,7 +3,6 @@ import warnings
 import hydra
 import torch
 from hydra.utils import instantiate
-from omegaconf import OmegaConf
 
 from src.datasets.data_utils import get_dataloaders
 from src.trainer import Trainer
@@ -27,10 +26,11 @@ def main(config):
     dataloaders = get_dataloaders(config)
     config.model.vocab_size = dataloaders["train"].dataset.vocab_size
 
-    project_config = OmegaConf.to_container(config)
-    logger = setup_saving_and_logging(config)
-    writer = instantiate(config.writer, logger, project_config)
+    with setup_saving_and_logging(config) as (logger, writer):
+        train(config, dataloaders, logger, writer)
 
+
+def train(config, dataloaders, logger, writer):
     if config.trainer.device == "auto":
         device = "cuda" if torch.cuda.is_available() else "cpu"
     else:

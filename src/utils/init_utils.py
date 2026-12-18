@@ -1,13 +1,13 @@
 import logging
 import os
 import random
-import secrets
 import shutil
-import string
 import subprocess
+from contextlib import contextmanager
 
 import numpy as np
 import torch
+from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
 from src.logger.logger import setup_logging
@@ -45,22 +45,6 @@ def set_random_seed(seed):
     os.environ["PYTHONHASHSEED"] = str(seed)
 
 
-# https://github.com/wandb/wandb/blob/main/wandb/sdk/lib/runid.py
-def generate_id(length: int = 8) -> str:
-    """
-    Generate a random base-36 string of `length` digits.
-
-    Args:
-        length (int): length of a string.
-    Returns:
-        run_id (str): base-36 string with an experiment id.
-    """
-    # There are ~2.8T base-36 8-digit strings. If we generate 210k ids,
-    # we'll have a ~1% chance of collision.
-    alphabet = string.ascii_lowercase + string.digits
-    return "".join(secrets.choice(alphabet) for _ in range(length))
-
-
 def log_git_commit_and_patch(save_dir):
     """
     Log current git commit and patch to save dir.
@@ -86,77 +70,30 @@ def log_git_commit_and_patch(save_dir):
         subprocess.call(["git", "diff", "HEAD"], stdout=f)
 
 
-def resume_config(save_dir):
-    """
-    Get run_id from resume config to continue logging
-    to the same experiment.
-
-    Args:
-        save_dir (Path): path to the directory with the run config.
-    Returns:
-        run_id (str): base-36 string with experiment id.
-    """
-    saved_config = OmegaConf.load(save_dir / "config.yaml")
-    run_id = saved_config.writer.run_id
-    print(f"Resuming training from run {run_id}...")
-    return run_id
-
-
-def saving_init(save_dir, config):
-    """
-    Initialize saving by getting run_id.
-
-    Args:
-        save_dir (Path): path to the directory to log everything:
-            logs, checkpoints, config, etc.
-        config (DictConfig): hydra config for the current experiment.
-    """
-    run_id = None
-
-    if save_dir.exists():
-        if config.trainer.get("resume_from") is not None:
-            run_id = resume_config(save_dir)
-        elif config.trainer.override:
-            print(f"Overriding save directory '{save_dir}'...")
-            shutil.rmtree(str(save_dir))
-        elif not config.trainer.override:
+@contextmanager
+def setup_saving_and_logging(config):
+    save_dir = ROOT_PATH / config.trainer.save_dir / config.writer.run_name
+    resume = config.trainer.get("resume_from") is not None
+    if resume:
+        previous = OmegaConf.load(save_dir / "config.yaml").writer
+        if previous._target_ == config.writer._target_:
+            config.writer.run_id = previous.run_id
+    elif save_dir.exists():
+        if not config.trainer.override:
             raise ValueError(
                 "Save directory exists. Change the name or set override=True"
             )
+        shutil.rmtree(save_dir)
 
     save_dir.mkdir(exist_ok=True, parents=True)
-
-    if run_id is None:
-        run_id = generate_id(length=config.writer.id_length)
-
-    OmegaConf.set_struct(config, False)
-    config.writer.run_id = run_id
-    OmegaConf.set_struct(config, True)
-
-    OmegaConf.save(config, save_dir / "config.yaml")
-
     log_git_commit_and_patch(save_dir)
-
-
-def setup_saving_and_logging(config):
-    """
-    Initialize the logger, writer, and saving directory.
-    The saving directory is defined by the run_name and save_dir
-    arguments of config.writer and config.trainer, respectfully.
-
-    Args:
-        config (DictConfig): hydra config for the current experiment.
-    Returns:
-        logger (Logger): logger that logs output.
-    """
-    save_dir = ROOT_PATH / config.trainer.save_dir / config.writer.run_name
-    saving_init(save_dir, config)
-
-    if config.trainer.get("resume_from") is not None:
-        setup_logging(save_dir, append=True)
-    else:
-        setup_logging(save_dir, append=False)
+    setup_logging(save_dir, append=resume)
     logger = logging.getLogger("train")
     logger.setLevel(logging.DEBUG)
 
-    return logger
+    with instantiate(config.writer) as writer:
+        config.writer.run_id = writer.run_id
+        logger.info("MLflow run %s", writer.run_id)
+        OmegaConf.save(config, save_dir / "config.yaml")
+        writer.log_config(OmegaConf.to_container(config, resolve=True))
+        yield logger, writer
