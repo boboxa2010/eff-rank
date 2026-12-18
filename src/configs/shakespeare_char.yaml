@@ -25,7 +25,6 @@ model:
   mlp_dropout: 0.2
   token_emb_ln: false
   use_rope: false
-  use_xsa: false
 
 optimizer:
   _target_: torch.optim.AdamW
