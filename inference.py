@@ -7,7 +7,7 @@ from hydra.utils import instantiate
 from src.datasets.data_utils import get_dataloaders
 from src.trainer import Inferencer
 from src.utils.init_utils import set_random_seed
-from src.utils.io_utils import ROOT_PATH
+from src.utils.io_utils import ROOT_PATH, write_json
 
 warnings.filterwarnings("ignore", category=UserWarning)
 
@@ -56,6 +56,8 @@ def main(config):
     )
 
     logs = inferencer.run_inference()
+    metrics_path = save_path / "metrics.json"
+    write_json(logs, metrics_path)
 
     for part in logs.keys():
         for key, value in logs[part].items():

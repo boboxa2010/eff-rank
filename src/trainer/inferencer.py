@@ -1,4 +1,8 @@
+from statistics import median
+from timeit import repeat
+
 import torch
+from torch.utils.flop_counter import FlopCounterMode
 from tqdm.auto import tqdm
 
 from src.metrics.tracker import MetricTracker
@@ -153,6 +157,30 @@ class Inferencer(BaseTrainer):
         self._next_output_id = current_id + batch_size
         return batch
 
+    @torch.inference_mode()
+    def _profile_model(self, img):
+        with torch.inference_mode(False), FlopCounterMode(display=False) as counter:
+            self.model(img=img.clone().requires_grad_())
+
+        def forward():
+            return self.model(img=img)
+
+        if img.is_cuda:
+            from triton.testing import do_bench
+
+            with torch.cuda.device(img.device):
+                latency_ms = do_bench(forward, return_mode="median")
+        else:
+            for _ in range(10):
+                forward()
+            latency_ms = median(repeat(forward, number=1, repeat=50)) * 1000
+
+        return {
+            "params": sum(p.numel() for p in self.model.parameters()),
+            "flops": counter.get_total_flops(),
+            "latency_ms": latency_ms,
+        }
+
     def _inference_part(self, part, dataloader):
         """
         Run inference on a given partition and save predictions
@@ -169,6 +197,7 @@ class Inferencer(BaseTrainer):
         self._next_output_id = 0
 
         self.evaluation_metrics.reset()
+        profile = {}
 
         # create Save dir
         if self.save_path is not None:
@@ -186,5 +215,7 @@ class Inferencer(BaseTrainer):
                     part=part,
                     metrics=self.evaluation_metrics,
                 )
+                if batch_idx == 0:
+                    profile = self._profile_model(batch["img"][:1])
 
-        return self.evaluation_metrics.result()
+        return {**self.evaluation_metrics.result(), **profile}
