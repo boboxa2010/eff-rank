@@ -4,27 +4,29 @@ from torch import nn
 
 class ResNetModel(nn.Module):
     """
-    Wrapper over ResNet18 from torchvision
+    Wrapper over torchvision ResNets.
     """
 
     def __init__(
-            self,
-            n_class: int,
-            in_channels: int = 3,
-            subsampling_kernel: int = 3,
-            subsampling_stride: int = 1,
-            disable_subsampling_max_pool: bool = False,
-        ):
+        self,
+        n_class: int,
+        in_channels: int = 3,
+        subsampling_kernel: int = 3,
+        subsampling_stride: int = 1,
+        disable_subsampling_max_pool: bool = False,
+        depth: int = 18,
+    ):
         """
         Args:
             n_class (int): number of classes.
             subsampling_kernel (int): kernel size of subsampling layer in resnet
-            subsampling_stride (int): stride of subsampling layer in resnet 
+            subsampling_stride (int): stride of subsampling layer in resnet
+            depth (int): ResNet depth (18, 34, 50, 101 or 152).
         """
         super().__init__()
 
-        self.model = torchvision.models.resnet18()
-        
+        self.model = torchvision.models.get_model(f"resnet{depth}")
+
         if disable_subsampling_max_pool:
             self.model.maxpool = nn.Identity()
 

@@ -1,2 +1,3 @@
 _target_: src.model.ResNetModel
+depth: 18
 n_class: 10

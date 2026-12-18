@@ -6,4 +6,4 @@ model:
   disable_subsampling_max_pool: true
 
 writer:
-  run_name: baseline_resnet_seed42
+  run_name: baseline_resnet${model.depth}_seed${trainer.seed}
