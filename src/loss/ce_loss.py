@@ -31,5 +31,7 @@ class CrossEntropyLoss(nn.Module):
         """
         if not is_train:
             return {"loss": F.cross_entropy(logits, labels)}
+
         targets = labels if soft_labels is None else soft_labels
+
         return {"loss": self.loss(logits, targets)}
