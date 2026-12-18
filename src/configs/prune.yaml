@@ -1,0 +1,11 @@
+checkpoint: ???
+keep: 0.5
+allocation: erank
+criterion: taylor
+calibration_size: 1000
+seed: 42
+device: auto
+
+hydra:
+  run:
+    dir: saved/pruned/${allocation}_${criterion}_${keep}_${now:%Y%m%d_%H%M%S_%f}
