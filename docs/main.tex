@@ -1,0 +1,321 @@
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme{Madrid}
+\usecolortheme{default}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T2A]{fontenc}
+\else
+  \usepackage{fontspec}
+  \IfFontExistsTF{Arial}
+    {\setmainfont{Arial}\setsansfont{Arial}}
+    {\setmainfont{Liberation Sans}\setsansfont{Liberation Sans}}
+\fi
+\usepackage[russian]{babel}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{appendixnumberbeamer}
+\setbeamertemplate{navigation symbols}{}
+\graphicspath{{images/}}
+\title[Эффективный ранг]{Выбор ширины слоев по эффективному рангу активаций}
+\author[Иван Бобошко]{Иван Бобошко}
+\date{18 декабря 2026}
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\section{Постановка задачи}
+
+\begin{frame}{Как распределить параметры между блоками?}
+В каждом блоке решаем, \textbf{сколько} каналов оставить и \textbf{какие именно} сохранить.
+
+\vspace{0.35cm}
+\[
+\begin{array}{rccc}
+\text{ResNet-18} &\quad \text{Свертка 1} & \longrightarrow\ k\ \text{каналов}\ \longrightarrow & \text{Свертка 2}\\[0.4cm]
+\text{ViT и GPT} &\quad \text{Линейный слой 1} & \longrightarrow\ k\ \text{нейронов}\ \longrightarrow & \text{Линейный слой 2}
+\end{array}
+\]
+
+\vspace{0.35cm}
+\textbf{Гипотеза.} При одинаковом числе параметров выбор ширины по эффективному рангу активаций даст лучшее качество после дообучения, чем равномерное сужение.
+\end{frame}
+
+\begin{frame}{Постановка экспериментов}
+\begin{center}
+\begin{tabular}{llcc}
+\toprule
+Модель & Данные & До сжатия & Дообучение\\
+\midrule
+ResNet-18 & CIFAR-10 & $94{,}43 \pm 0{,}14\%$ & 5 эпох\\
+ViT & CIFAR-10 & $90{,}64 \pm 0{,}50\%$ & 5 эпох\\
+GPT & Tiny Shakespeare & $5{,}078 \pm 0{,}048$ PPL & 500 шагов\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\vspace{0.35cm}
+\begin{itemize}
+\setlength{\itemsep}{0.25cm}
+\item Ранги и важность каналов оцениваем на калибровочной выборке.
+\item Три исходные модели, по три дообучения каждой. Итого \textbf{9 запусков} на вариант.
+\item Чекпойнт выбираем по валидации. На тесте сравниваем точность~$\uparrow$ и PPL~$\downarrow$.
+\end{itemize}
+\end{frame}
+
+\section{Выбор ширины}
+
+\begin{frame}{Эффективный ранг активаций}
+В матрице активаций $X$ каждый столбец соответствует каналу или нейрону.
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Модель & Форма активаций & Строки $X$\\
+\midrule
+ResNet-18 & $B \times C \times H \times W \ \to\ (BHW)\times C$ & Пространственные позиции\\
+ViT и GPT & $B \times T \times d \ \to\ (BT)\times d$ & Токены без CLS\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\vspace{0.2cm}
+Нормируем сингулярные числа $\sigma_i$ и берем экспоненту энтропии (Roy и Vetterli, 2007).
+\[
+p_i=\frac{\sigma_i}{\sum_j\sigma_j},
+\qquad \mathrm{eRank}(X)=\exp\left(-\sum_{i:p_i>0}p_i\ln p_i\right).
+\]
+Чем сильнее доминируют несколько направлений, тем ниже эффективный ранг.
+\end{frame}
+
+\begin{frame}{Centered eRank и Weighted eRank}
+\textbf{Centered eRank.} Вычитаем среднее каждого признака, чтобы оценить его изменчивость на выборке.
+\[
+\widetilde X_{ij}=X_{ij}-\frac{1}{n}\sum_{a=1}^n X_{aj},
+\qquad r_{\mathrm{centered}}=\mathrm{eRank}(\widetilde X).
+\]
+
+\vspace{0.5cm}
+\textbf{Weighted eRank.} Учитываем, какие направления усиливает или ослабляет следующий слой с весами $W$.
+\[
+\Sigma_x=\frac{1}{n}\widetilde X^\top\widetilde X,
+\qquad r_{\mathrm{weighted}}=\mathrm{eRank}\!\left(W\Sigma_x^{1/2}\right).
+\]
+Для линейного слоя это Centered eRank его выхода.
+\end{frame}
+
+\begin{frame}{Ширины блоков при одинаковом числе параметров}
+\textbf{Uniform} сохраняет 25\% ширины каждого блока. Для eRank выбираем ширину $k_\ell \propto r_\ell$.
+\begin{center}
+\includegraphics[width=\linewidth]{widths.png}
+\end{center}
+\end{frame}
+
+\section{Отбор каналов}
+
+\begin{frame}{Как выбираем, что удалить}
+Оставляем $k$ каналов с наибольшими оценками в каждом блоке.
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Метод & Критерий отбора\\
+\midrule
+Random & Случайный выбор\\
+L1 & Сумма модулей весов фильтра или нейрона\\
+Gamma & Модуль коэффициента масштаба BatchNorm\\
+HRank & Средний ранг карты активаций канала\\
+Taylor & Оценка изменения потерь при удалении канала\\
+\bottomrule
+\end{tabular}
+\end{center}
+\[
+s_j^{\mathrm{Taylor}}=\frac{1}{N}\sum_{i=1}^{N}
+\left(\sum_t a_{itj}\frac{\partial \ell_i}{\partial a_{itj}}\right)^2.
+\]
+\end{frame}
+
+\begin{frame}{Сравнение критериев отбора на CIFAR-10}
+\begin{center}
+Точность при равномерном сужении, \texttt{keep=0.25}
+\medskip
+
+\setlength{\tabcolsep}{9pt}
+\begin{tabular}{lccccc}
+\toprule
+Модель & Random & L1 & Gamma & HRank & Taylor\\
+\midrule
+ResNet-18 & 91,98\% & 92,15\% & 91,83\% & 92,11\% & \textbf{92,42\%}\\
+ViT & 86,68\% & 84,69\% & - & - & \textbf{88,78\%}\\
+\bottomrule
+\end{tabular}
+
+\medskip
+\small Один исходный чекпойнт на модель, три дообучения.
+\end{center}
+
+\vspace{0.4cm}
+\textbf{Taylor} дал лучшую точность при всех четырех способах выбора ширины. Дальше фиксируем этот критерий.
+\end{frame}
+
+\section{Результаты}
+
+\begin{frame}{CIFAR-10. Uniform выиграл в 7 из 9 сравнений}
+\begin{center}
+\includegraphics[width=0.97\linewidth]{cifar10.png}
+\end{center}
+Оба выигрыша на ResNet-18. Centered eRank дал \textbf{+0,17 п.\,п.}, eRank \textbf{+0,03 п.\,п.}
+\end{frame}
+
+\begin{frame}{GPT на Tiny Shakespeare}
+\begin{center}
+Тестовая перплексия после дообучения. Чем ниже PPL, тем лучше.
+
+\medskip
+\begin{tabular}{cccccc}
+\toprule
+\texttt{keep} & Параметры, млн & Uniform & eRank & Centered eRank & Weighted eRank\\
+\midrule
+0,125 & 4,552 & 5,499 & 5,518 & 5,518 & \textbf{5,492}\\
+0,25  & 5,437 & 5,167 & \textbf{5,142} & 5,145 & 5,150\\
+0,5   & 7,207 & 5,038 & 5,044 & 5,046 & \textbf{5,022}\\
+0,75  & 8,976 & 5,039 & 5,060 & 5,059 & \textbf{5,007}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\vspace{0.4cm}
+Сразу после прунинга Weighted eRank уступал Uniform. После дообучения он выиграл при всех четырех значениях \texttt{keep} и в \textbf{30 из 36 пар} запусков.
+\end{frame}
+
+\begin{frame}{GPT. Что дают те же 500 шагов без прунинга?}
+\begin{center}
+\includegraphics[width=0.97\linewidth]{gpt_control.png}
+\end{center}
+При \texttt{keep=0.75} у Weighted eRank PPL на \textbf{0,054} ниже, чем у полной модели после дообучения.
+\end{frame}
+
+\begin{frame}{GPT. Сохраняется ли выигрыш при обучении с нуля?}
+\begin{center}
+$\Delta = \mathrm{PPL}(\text{Weighted eRank})-\mathrm{PPL}(\text{Uniform})$
+
+\smallskip
+\includegraphics[width=\linewidth]{gpt_scratch.png}
+\end{center}
+С нуля Weighted eRank выиграл в \textbf{18 из 36 пар}. Каждый запуск Uniform входит в три пары.
+\end{frame}
+
+\begin{frame}{Выводы}
+\begin{enumerate}
+\setlength{\itemsep}{0.45cm}
+\item \textbf{614 запусков} обучения и дообучения, из них 404 для классификаторов и 210 для GPT.
+\item \textbf{ResNet-18 и ViT.} Uniform дал лучшую точность в 7 из 9 сравнений на CIFAR-10.
+\item \textbf{GPT.} После дообучения Weighted eRank снизил PPL на 0,007--0,032 относительно Uniform.
+\item \textbf{Гипотеза подтвердилась частично.} С нуля Weighted eRank выиграл только при \texttt{keep=0.25} и \texttt{keep=0.5}.
+\end{enumerate}
+
+\vspace{0.45cm}
+\centering
+\href{https://github.com/boboxa2010/eff-rank}{\texttt{github.com/boboxa2010/eff-rank}}
+\end{frame}
+
+\renewcommand{\appendixname}{Дополнительные материалы}
+\appendix
+\date{Приложение}
+\begin{frame}{ResNet-18. Пересчет статистик BatchNorm}
+    Uniform и Taylor. Пересчет BN и дообучение начинали с одного чекпойнта.
+
+    \begin{center}
+    \textbf{Точность на CIFAR-10, \%}\par\medskip
+    \begin{tabular}{cccc}
+    \toprule
+    \texttt{keep} & Сразу после прунинга & После пересчета BN & После 5 эпох\\
+    \midrule
+    0,0625 & 12,43 & 14,90 & 85,08\\
+    0,125  & 10,63 & 30,43 & 90,45\\
+    0,25   & \textbf{13,20} & \textbf{62,99} & \textbf{92,28}\\
+    0,5    & 39,21 & 88,58 & 93,43\\
+    0,75   & 89,17 & 92,94 & 93,81\\
+    \bottomrule
+    \end{tabular}
+    \end{center}
+
+    До сжатия точность составляла 94,43\%. Для пересчета BN взяли 1\,000 изображений.
+\end{frame}
+
+\begin{frame}{Точность классификаторов после пяти эпох дообучения}
+    \begin{center}
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{lcccccc}
+    \toprule
+    Модель & \texttt{keep} & \shortstack{Параметры,\\млн} & Uniform & eRank & \shortstack{Centered\\eRank} & \shortstack{Weighted\\eRank}\\
+    \midrule
+    ResNet-18 & 0,0625 & 0,872 & \textbf{85,08}\,$\pm$\,0,10 & 84,42\,$\pm$\,0,48 & 84,56\,$\pm$\,0,04 & 84,25\,$\pm$\,0,55\\
+    ResNet-18 & 0,125 & 1,558 & 90,45\,$\pm$\,0,26 & 90,45\,$\pm$\,0,15 & \textbf{90,62}\,$\pm$\,0,19 & 90,35\,$\pm$\,0,14\\
+    ResNet-18 & 0,25 & 2,932 & \textbf{92,28}\,$\pm$\,0,13 & 92,15\,$\pm$\,0,14 & 92,19\,$\pm$\,0,16 & 92,09\,$\pm$\,0,17\\
+    ResNet-18 & 0,5 & 5,679 & \textbf{93,43}\,$\pm$\,0,16 & 93,37\,$\pm$\,0,13 & 93,37\,$\pm$\,0,08 & 93,26\,$\pm$\,0,09\\
+    ResNet-18 & 0,75 & 8,427 & 93,81\,$\pm$\,0,09 & \textbf{93,84}\,$\pm$\,0,06 & 93,81\,$\pm$\,0,02 & 93,73\,$\pm$\,0,08\\
+    \midrule
+    ViT & 0,125 & 1,563 & \textbf{86,94}\,$\pm$\,0,23 & 85,17\,$\pm$\,0,53 & 85,79\,$\pm$\,0,10 & 86,11\,$\pm$\,0,12\\
+    ViT & 0,25 & 1,730 & \textbf{88,97}\,$\pm$\,0,17 & 88,56\,$\pm$\,0,24 & 88,72\,$\pm$\,0,25 & 88,88\,$\pm$\,0,21\\
+    ViT & 0,5 & 2,062 & \textbf{90,31}\,$\pm$\,0,25 & 89,90\,$\pm$\,0,20 & 90,00\,$\pm$\,0,26 & 90,19\,$\pm$\,0,25\\
+    ViT & 0,75 & 2,395 & \textbf{90,58}\,$\pm$\,0,34 & 90,44\,$\pm$\,0,26 & 90,58\,$\pm$\,0,32 & 90,49\,$\pm$\,0,23\\
+    \bottomrule
+    \end{tabular}
+    \end{center}
+    \small
+    Точность на CIFAR-10, \%. Среднее и стандартное отклонение по трем исходным моделям.
+\end{frame}
+
+\begin{frame}{Число запусков}
+    \begin{center}
+    \begin{tabular}{llr}
+    \toprule
+    Модели & Серия & Запусков\\
+    \midrule
+    ResNet-18 и ViT & Исходные модели на CIFAR-10 и CIFAR-100 & 8\\
+    & Выбор ширины при отборе по Taylor & 324\\
+    & Остальные критерии при \texttt{keep=0.25} & 72\\
+    \midrule
+    GPT & Выбор dropout & 9\\
+    & Дообучение после прунинга & 144\\
+    & Дообучение без прунинга & 9\\
+    & Обучение с нуля (12 Uniform и 36 Weighted eRank) & 48\\
+    \midrule
+    \textbf{Итого} & & \textbf{614}\\
+    \bottomrule
+    \end{tabular}
+    \end{center}
+    \small
+    GPT обучали с нуля до 5\,000 шагов, после прунинга дообучали 500 шагов.
+\end{frame}
+
+\begin{frame}{Основные работы и код}
+    \small
+    \textbf{Эффективный ранг}
+    \begin{itemize}
+        \item O. Roy, M. Vetterli. \href{https://infoscience.epfl.ch/entities/publication/f3c74b8f-1cad-43ed-8696-04b318d58703}{\emph{The Effective Rank: A Measure of Effective Dimensionality}}. EUSIPCO, 2007.
+    \end{itemize}
+
+    \medskip
+    \textbf{Отбор каналов и обучение с нуля}
+    \begin{itemize}
+        \setlength{\itemsep}{3pt}
+        \item H. Li et al. \href{https://arxiv.org/abs/1608.08710}{\emph{Pruning Filters for Efficient ConvNets}}. ICLR, 2017.
+        \item Z. Liu et al. \href{https://arxiv.org/abs/1708.06519}{\emph{Learning Efficient Convolutional Networks through Network Slimming}}. ICCV, 2017.
+        \item P. Molchanov et al. \href{https://arxiv.org/abs/1906.10771}{\emph{Importance Estimation for Neural Network Pruning}}. CVPR, 2019.
+        \item M. Lin et al. \href{https://arxiv.org/abs/2002.10179}{\emph{HRank: Filter Pruning Using High-Rank Feature Map}}. CVPR, 2020.
+        \item Z. Liu et al. \href{https://arxiv.org/abs/1810.05270}{\emph{Rethinking the Value of Network Pruning}}. ICLR, 2019.
+    \end{itemize}
+
+    \bigskip
+    \textbf{Код экспериментов}\par\smallskip
+    \href{https://github.com/boboxa2010/eff-rank/tree/main}{ResNet-18 и ViT (ветка \texttt{main})}
+    \qquad
+    \href{https://github.com/boboxa2010/eff-rank/tree/gpt}{GPT (ветка \texttt{gpt})}
+\end{frame}
+
+\end{document}
