@@ -1,7 +1,10 @@
 import torch
 import torchvision
 from torch import nn
+from torchvision.models.vision_transformer import MLPBlock
 from torchvision.ops import StochasticDepth
+
+from src.compression.utils import blocks_to_resize
 
 
 class ViTModel(nn.Module):
@@ -21,6 +24,7 @@ class ViTModel(nn.Module):
         dropout: float = 0.0,
         attention_dropout: float = 0.0,
         drop_path_rate: float = 0.0,
+        widths: list[int] | dict[str, int] | None = None,
     ):
         """
         Args:
@@ -34,6 +38,7 @@ class ViTModel(nn.Module):
             dropout (float): dropout probability for embeddings and encoder layers.
             attention_dropout (float): dropout probability for attention weights.
             drop_path_rate (float): maximum stochastic depth probability.
+            widths: hidden MLP dimensions by block order or name.
         """
         super().__init__()
 
@@ -51,6 +56,9 @@ class ViTModel(nn.Module):
             attention_dropout=attention_dropout,
             num_classes=n_class,
         )
+
+        for block, width in blocks_to_resize(self, widths):
+            block.mlp = MLPBlock(hidden_dim, width, dropout)
 
         rates = torch.linspace(0, drop_path_rate, num_layers).tolist()
         for block, probability in zip(self.model.encoder.layers, rates):
