@@ -1,6 +1,6 @@
 import torch
 
-from src.compression.utils import get_layers
+from src.compression.utils import collect_inputs, get_layers
 
 
 def effective_rank(matrix, *, is_gram=False):
@@ -33,18 +33,9 @@ def measure_ranks(model, loader):
         grams[layer].addmm_(x.T, x)
 
     param = next(model.parameters())
-    modes = {module: module.training for module in model.modules()}
-    handles = [layer.register_forward_pre_hook(collect) for layer in layers.values()]
-
-    try:
-        model.eval()
+    with collect_inputs(model, layers, collect):
         for batch in loader:
             model(batch["img"].to(param))
-    finally:
-        for handle in handles:
-            handle.remove()
-        for module, training in modes.items():
-            module.training = training
 
     results = {}
     for name, layer in layers.items():
