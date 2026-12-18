@@ -34,13 +34,13 @@ def main(cfg):
     model, source = load_model(Path(to_absolute_path(cfg.checkpoint)), cfg.device)
     size = cfg.calibration_size
 
-    use_rank = cfg.allocation == "erank"
+    use_rank = cfg.allocation != "uniform"
     use_activations = cfg.criterion in ("taylor", "hrank")
     if use_rank or use_activations:
         dataset = instantiate(source.datasets.val, split="cal", calibration_size=size)
         loader = instantiate(source.dataloader, dataset=dataset, collate_fn=collate_fn)
 
-    ranks = measure_ranks(model, loader) if use_rank else None
+    ranks = measure_ranks(model, loader, method=cfg.allocation) if use_rank else None
     widths = allocate_widths(model, cfg.keep, ranks)
 
     score = getattr(channels, f"{cfg.criterion}_scores")
