@@ -1,7 +1,0 @@
-defaults:
-  - batch_transforms: cifar_resnet
-  - _self_
-
-instance_transforms:
-  train: null
-  inference: null

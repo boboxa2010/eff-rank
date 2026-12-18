@@ -1,4 +1,5 @@
 _target_: src.model.ResNetModel
 depth: 18
-n_class: 10
+disable_subsampling_max_pool: true
+n_class: ${dataset.n_class}
 widths: null

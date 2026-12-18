@@ -1,9 +1,9 @@
 defaults:
   - train
-  - override datasets: cifar10_holdout
-  - override transforms: cifar_baseline
-  - override metrics: classification
   - _self_
+
+metrics:
+  train: ${metrics.inference}
 
 lr_scheduler:
   max_lr: ${optimizer.lr}
@@ -13,8 +13,6 @@ dataloader:
 
 trainer:
   n_epochs: 200
-  epoch_len: null
-  monitor: max val_Accuracy
   save_period: 25
   log_step: 100
   use_amp: true

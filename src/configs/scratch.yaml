@@ -2,7 +2,6 @@ defaults:
   - config
   - _self_
 
-# Hydra puts --config-dir after its built-in and project config sources.
 pruned_dir: ${hydra:runtime.config_sources.2.path}
 
 trainer:

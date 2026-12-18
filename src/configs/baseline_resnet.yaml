@@ -2,8 +2,5 @@ defaults:
   - baseline
   - _self_
 
-model:
-  disable_subsampling_max_pool: true
-
 writer:
-  run_name: baseline_resnet${model.depth}_seed${trainer.seed}
+  run_name: baseline_resnet${model.depth}_${dataset.name}_seed${trainer.seed}

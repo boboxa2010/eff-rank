@@ -1,7 +1,7 @@
 _target_: src.logger.MLflowWriter
 project_name: eff-rank
 tracking_uri: null
-run_name: testing
+run_name: ${model._target_}_${dataset.name}_seed${trainer.seed}
 run_id: null
 loss_names: ["loss"]
 log_checkpoints: true

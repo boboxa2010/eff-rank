@@ -1,6 +1,27 @@
 defaults:
-  - vit_reference
+  - baseline
+  - override model: vit
+  - override optimizer: adamw
+  - override lr_scheduler: warmup_cosine_restarts
   - _self_
 
+loss_function:
+  label_smoothing: 0.1
+
+batch_mixing:
+  _target_: torchvision.transforms.v2.CutMix
+  num_classes: ${model.n_class}
+  alpha: 1.0
+
+metrics:
+  train:
+    - _target_: src.metrics.AccuracyMetric
+      name: CutMixAccuracy
+
+trainer:
+  max_grad_norm: 3.0
+  grad_clip_mode: parameter
+  lr_scheduler_interval: epoch
+
 writer:
-  run_name: baseline_vit_seed42
+  run_name: baseline_vit_${dataset.name}_seed${trainer.seed}

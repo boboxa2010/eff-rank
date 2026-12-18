@@ -3,11 +3,16 @@ defaults:
   - metrics: accuracy
   - datasets: cifar10
   - dataloader: main
-  - transforms: main
+  - transforms: ${model}
   - _self_
+datasets:
+  test:
+    _target_: ${dataset.target}
+    split: test
+    instance_transforms: ${transforms.instance_transforms.inference}
 inferencer:
   device_tensors: ["img", "labels"]
   device: auto
-  save_path: null
+  save_path: ${dataset.name}/${now:%Y%m%d_%H%M%S_%f}
   seed: 1
   from_pretrained: null

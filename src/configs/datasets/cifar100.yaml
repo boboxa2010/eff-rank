@@ -1,0 +1,5 @@
+# @package dataset
+
+name: cifar100
+target: src.datasets.CIFAR100Split
+n_class: 100
