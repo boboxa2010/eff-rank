@@ -1,12 +1,29 @@
 import numpy as np
 import torch
 from torch.utils.data import Dataset
-from torchvision.datasets import CIFAR10
+from torchvision.datasets import CIFAR10, CIFAR100
 
 from src.utils.io_utils import ROOT_PATH
 
 
-class CIFAR10Split(Dataset):
+def _balanced_indices(targets, size, seed):
+    classes = np.unique(targets)
+    if not 0 < size < len(targets) or size % len(classes):
+        raise ValueError(
+            f"Split size must be a positive multiple of {len(classes)} below {len(targets)}"
+        )
+    rng = np.random.default_rng(seed)
+    per_class = size // len(classes)
+    # Interleave classes to keep calibration prefixes balanced.
+    return np.stack(
+        [rng.permutation(np.flatnonzero(targets == c))[:per_class] for c in classes],
+        axis=1,
+    ).ravel()
+
+
+class _CIFARSplit(Dataset):
+    """Use the same calibration_size for 'cal' and 'val' to divide the holdout."""
+
     def __init__(
         self,
         split="train",
@@ -14,34 +31,29 @@ class CIFAR10Split(Dataset):
         split_seed=42,
         instance_transforms=None,
         download=True,
+        calibration_size=0,
     ):
-        if split not in ("train", "val", "test"):
-            raise ValueError(f"Unknown CIFAR-10 split: {split}")
-        dataset = CIFAR10(
-            root=str(ROOT_PATH / "data" / "cifar10_raw"),
+        if split not in ("train", "val", "cal", "test"):
+            raise ValueError(f"Unknown CIFAR split: {split}")
+        dataset = self.dataset_class(
+            root=str(ROOT_PATH / "data" / self.data_dir),
             train=split != "test",
             download=download,
         )
         targets = np.asarray(dataset.targets)
         indices = np.arange(len(targets))
         if split != "test":
-            if not 0 < validation_size < len(targets) or validation_size % 10:
-                raise ValueError(
-                    "validation_size must be a positive multiple of 10 below 50000"
+            holdout = np.sort(_balanced_indices(targets, validation_size, split_seed))
+            if split == "train":
+                indices = np.setdiff1d(indices, holdout)
+            elif split == "cal" or calibration_size:
+                positions = _balanced_indices(
+                    targets[holdout], calibration_size, split_seed
                 )
-            rng = np.random.default_rng(split_seed)
-            validation_indices = np.concatenate(
-                [
-                    rng.permutation(np.flatnonzero(targets == label))[
-                        : validation_size // 10
-                    ]
-                    for label in range(10)
-                ]
-            )
-            if split == "val":
-                indices = np.sort(validation_indices)
+                cal = holdout[positions]
+                indices = cal if split == "cal" else np.setdiff1d(holdout, cal)
             else:
-                indices = np.setdiff1d(indices, validation_indices)
+                indices = holdout
         self.indices = indices
         self.data = dataset.data[indices]
         self.targets = targets[indices]
@@ -57,3 +69,13 @@ class CIFAR10Split(Dataset):
             for name, transform in self.instance_transforms.items():
                 item[name] = transform(item[name])
         return item
+
+
+class CIFAR10Split(_CIFARSplit):
+    dataset_class = CIFAR10
+    data_dir = "cifar10_raw"
+
+
+class CIFAR100Split(_CIFARSplit):
+    dataset_class = CIFAR100
+    data_dir = "cifar100_raw"
