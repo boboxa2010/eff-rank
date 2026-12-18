@@ -1,10 +1,14 @@
 import torch
+import torchvision
 from torch import nn
-from torchvision.models.vision_transformer import VisionTransformer
 from torchvision.ops import StochasticDepth
 
 
 class ViTModel(nn.Module):
+    """
+    Wrapper over torchvision's Vision Transformer.
+    """
+
     def __init__(
         self,
         n_class: int,
@@ -18,10 +22,25 @@ class ViTModel(nn.Module):
         attention_dropout: float = 0.0,
         drop_path_rate: float = 0.0,
     ):
+        """
+        Args:
+            n_class (int): number of classes.
+            image_size (int): side length of the input image in pixels.
+            patch_size (int): side length of each patch in pixels.
+            num_layers (int): number of encoder blocks.
+            num_heads (int): number of attention heads per block.
+            hidden_dim (int): token embedding dimension.
+            mlp_dim (int): hidden dimension of each block's MLP.
+            dropout (float): dropout probability for embeddings and encoder layers.
+            attention_dropout (float): dropout probability for attention weights.
+            drop_path_rate (float): maximum stochastic depth probability.
+        """
         super().__init__()
+
         if not 0 <= drop_path_rate < 1:
             raise ValueError("drop_path_rate must be in [0, 1)")
-        self.model = VisionTransformer(
+
+        self.model = torchvision.models.VisionTransformer(
             image_size=image_size,
             patch_size=patch_size,
             num_layers=num_layers,
@@ -32,6 +51,7 @@ class ViTModel(nn.Module):
             attention_dropout=attention_dropout,
             num_classes=n_class,
         )
+
         rates = torch.linspace(0, drop_path_rate, num_layers).tolist()
         for block, probability in zip(self.model.encoder.layers, rates):
             if probability > 0:
@@ -43,4 +63,25 @@ class ViTModel(nn.Module):
                 )
 
     def forward(self, img, **batch):
+        """
+        Args:
+            img (Tensor): batch of input images.
+        Returns:
+            output (dict): class logits for each image.
+        """
         return {"logits": self.model(img)}
+
+    def __str__(self):
+        """
+        Model prints with the number of parameters.
+        """
+        all_parameters = sum([p.numel() for p in self.parameters()])
+        trainable_parameters = sum(
+            [p.numel() for p in self.parameters() if p.requires_grad]
+        )
+
+        result_info = super().__str__()
+        result_info = result_info + f"\nAll parameters: {all_parameters}"
+        result_info = result_info + f"\nTrainable parameters: {trainable_parameters}"
+
+        return result_info
