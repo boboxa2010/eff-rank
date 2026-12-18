@@ -1,0 +1,14 @@
+defaults:
+  - scratch
+  - _self_
+
+optimizer:
+  lr: 2e-4
+
+trainer:
+  from_pretrained: ${pruned_dir}/model_pruned.pth
+  n_epochs: 5
+  epoch_len: 100
+
+writer:
+  run_name: finetune_seed${trainer.seed}

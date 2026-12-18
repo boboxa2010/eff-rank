@@ -6,6 +6,11 @@ from torch.utils.data import RandomSampler
 from src.utils.init_utils import set_worker_seed
 
 
+def get_eval_loader(config, split, limit=None):
+    dataset = instantiate(config.datasets.val, split=split, limit=limit)
+    return instantiate(config.dataloader, dataset=dataset)
+
+
 def inf_loop(dataloader):
     """
     Wrapper function for endless dataloader.

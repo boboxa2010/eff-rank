@@ -25,6 +25,7 @@ lr_scheduler:
   pct_start: 0.05
 
 trainer:
+  device: cpu
   n_epochs: 8
   epoch_len: 250
   log_step: 1

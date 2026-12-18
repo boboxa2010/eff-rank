@@ -54,7 +54,7 @@ trainer:
   max_grad_norm: 1.0
   device_tensors: ["input_ids", "labels"]
   resume_from: null
-  device: mps
+  device: auto
   override: false
   monitor: "min val_loss"
   save_period: 5

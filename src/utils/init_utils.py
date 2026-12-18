@@ -7,7 +7,7 @@ from contextlib import contextmanager
 
 import numpy as np
 import torch
-from hydra.utils import instantiate
+from hydra.utils import instantiate, to_absolute_path
 from omegaconf import OmegaConf
 
 from src.logger.logger import setup_logging
@@ -43,6 +43,19 @@ def set_random_seed(seed):
     np.random.seed(seed)
     random.seed(seed)
     os.environ["PYTHONHASHSEED"] = str(seed)
+
+
+def load_model(path, device):
+    checkpoint = torch.load(
+        to_absolute_path(path), map_location="cpu", weights_only=False
+    )
+    config = checkpoint["config"]
+    model = instantiate(config.model)
+    model.load_state_dict(checkpoint["state_dict"])
+
+    if device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    return model.to(device).eval(), config
 
 
 def log_git_commit_and_patch(save_dir):

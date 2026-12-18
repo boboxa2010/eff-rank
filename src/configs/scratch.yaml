@@ -1,0 +1,23 @@
+defaults:
+  - config
+  - _self_
+
+pruned_dir: ${hydra:runtime.config_sources.2.path}
+
+optimizer:
+  lr: 1e-3
+
+trainer:
+  save_dir: ${pruned_dir}
+  n_epochs: 20
+  epoch_len: 250
+  device: auto
+  seed: 42
+  resume_from: null
+  from_pretrained: null
+  override: false
+
+writer:
+  project_name: baby-gpt-pruned
+  run_name: scratch_seed${trainer.seed}
+  run_id: null

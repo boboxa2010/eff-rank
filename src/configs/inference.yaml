@@ -1,0 +1,8 @@
+checkpoint: ???
+split: test
+data_dir: null
+device: auto
+
+hydra:
+  run:
+    dir: saved/inference/${now:%Y%m%d_%H%M%S_%f}
