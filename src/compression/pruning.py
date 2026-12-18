@@ -20,7 +20,6 @@ def prune(model, channels):
         width = len(indices)
 
         first.out_features = second.in_features = width
-        mlp.expansion_factor = width / mlp.hidden_dim
         if first.bias is not None:
             first.bias = _select(first.bias, indices)
         first.weight = _select(first.weight, indices)

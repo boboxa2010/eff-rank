@@ -10,4 +10,5 @@ emb_dropout: 0.1
 attn_dropout: 0.1
 resid_dropout: 0.1
 mlp_expansion_factor: 4
+widths: null
 mlp_dropout: 0.1

@@ -1,4 +1,5 @@
 import math
+from collections.abc import Mapping
 
 import torch
 import torch.nn as nn
@@ -6,16 +7,13 @@ import torch.nn.functional as F
 
 
 class MLP(nn.Module):
-    def __init__(
-        self, hidden_dim: int, expansion_factor: int, dropout: float, bias: bool = True
-    ):
+    def __init__(self, hidden_dim: int, width: int, dropout: float, bias: bool = True):
         super().__init__()
 
         self.hidden_dim = hidden_dim
-        self.expansion_factor = expansion_factor
 
-        self.expand = nn.Linear(hidden_dim, expansion_factor * hidden_dim, bias=bias)
-        self.project = nn.Linear(expansion_factor * hidden_dim, hidden_dim, bias=bias)
+        self.expand = nn.Linear(hidden_dim, width, bias=bias)
+        self.project = nn.Linear(width, hidden_dim, bias=bias)
         self.dropout = nn.Dropout(dropout)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -119,7 +117,7 @@ class GPTBlock(nn.Module):
         ln_bias: bool,
         attn_dropout: float,
         resid_dropout: float,
-        mlp_expansion_factor: int,
+        mlp_width: int,
         mlp_dropout: float,
         use_rope: bool = False,
         mlp_bias: bool = True,
@@ -138,7 +136,7 @@ class GPTBlock(nn.Module):
             use_rope=use_rope,
         )
         self.ln2 = nn.LayerNorm(hidden_dim, bias=ln_bias)
-        self.mlp = MLP(hidden_dim, mlp_expansion_factor, mlp_dropout, bias=mlp_bias)
+        self.mlp = MLP(hidden_dim, mlp_width, mlp_dropout, bias=mlp_bias)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
@@ -214,6 +212,7 @@ class GPT(nn.Module):
         token_emb_ln: bool = False,
         use_rope: bool = False,
         mlp_bias: bool = True,
+        widths: list[int] | dict[str, int] | None = None,
     ):
         super().__init__()
 
@@ -221,6 +220,11 @@ class GPT(nn.Module):
         self.vocab_size = vocab_size
         self.block_size = block_size
         self.hidden_dim = hidden_dim
+
+        if widths is None:
+            widths = [mlp_expansion_factor * hidden_dim] * n_layers
+        elif isinstance(widths, Mapping):
+            widths = [widths[f"transformer.h.{i}"] for i in range(len(widths))]
 
         self.transformer = nn.ModuleDict(
             dict(
@@ -240,12 +244,12 @@ class GPT(nn.Module):
                             ln_bias,
                             attn_dropout,
                             resid_dropout,
-                            mlp_expansion_factor,
+                            width,
                             mlp_dropout,
                             use_rope=use_rope,
                             mlp_bias=mlp_bias,
                         )
-                        for _ in range(n_layers)
+                        for _, width in zip(range(n_layers), widths, strict=True)
                     ]
                 ),
                 final_ln=nn.LayerNorm(self.hidden_dim, bias=ln_bias),
