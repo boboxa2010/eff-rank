@@ -1,0 +1,10 @@
+defaults:
+  - scratch
+  - _self_
+
+trainer:
+  from_pretrained: ${pruned_dir}/model_pruned.pth
+  n_epochs: 5
+
+writer:
+  run_name: finetune_seed${trainer.seed}

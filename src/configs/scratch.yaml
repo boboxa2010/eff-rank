@@ -1,0 +1,23 @@
+defaults:
+  - config
+  - _self_
+
+# Hydra puts --config-dir after its built-in and project config sources.
+pruned_dir: ${hydra:runtime.config_sources.2.path}
+
+trainer:
+  save_dir: ${pruned_dir}
+  n_epochs: 200
+  epoch_len: null
+  seed: 42
+  device: auto
+  resume_from: null
+  from_pretrained: null
+  linear_probing: false
+  finetune: false
+  override: false
+
+writer:
+  project_name: eff-rank-pruned
+  run_name: scratch_seed${trainer.seed}
+  tracking_uri: null

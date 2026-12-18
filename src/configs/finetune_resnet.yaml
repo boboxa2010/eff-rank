@@ -1,0 +1,9 @@
+defaults:
+  - finetune
+  - _self_
+
+optimizer:
+  lr: 0.01
+
+lr_scheduler:
+  steps_per_epoch: ${trainer.epoch_len}

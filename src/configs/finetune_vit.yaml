@@ -1,0 +1,10 @@
+defaults:
+  - finetune
+  - _self_
+
+optimizer:
+  lr: 0.00015
+
+lr_scheduler:
+  cycle_epochs: ${trainer.n_epochs}
+  warmup_epochs: 1
